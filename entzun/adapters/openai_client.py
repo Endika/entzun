@@ -19,7 +19,7 @@ class OpenAISentimentAnalyzer(SentimentAnalyzerPort):
         context: list[str] | None = None,
         language: str | None = None,
     ) -> tuple[int, str]:
-        if not text or not text.strip() or len(text.strip()) < 3:
+        if len(text.strip()) < 3:
             return 0, ""
 
         self._recent_context.append(text)
@@ -63,20 +63,20 @@ class OpenAISentimentAnalyzer(SentimentAnalyzerPort):
             reasoning_effort="none",
             messages=[{"role": "user", "content": prompt}],
         )
-        content = response.choices[0].message.content or ""
+        return _parse_analysis(response.choices[0].message.content)
 
+
+def _parse_analysis(content: str | None) -> tuple[int, str]:
+    if not content or "SCORE:" not in content or "SUMMARY:" not in content:
+        return 0, ""
+
+    parts = content.split("SUMMARY:")
+    summary = parts[1].strip()
+    try:
+        score = int(parts[0].replace("SCORE:", "").strip())
+    except ValueError:
         score = 0
-        summary = ""
-        if "SCORE:" in content and "SUMMARY:" in content:
-            parts = content.split("SUMMARY:")
-            score_part = parts[0].replace("SCORE:", "").strip()
-            summary = parts[1].strip()
-            try:
-                score = int(score_part)
-            except ValueError:
-                score = 0
-
-        return score, summary
+    return score, summary
 
 
 class OpenAIMeetingSummarizer(MeetingSummarizerPort):

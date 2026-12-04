@@ -4,7 +4,7 @@ import io
 from typing import cast
 
 import speech_recognition as sr
-from openai import OpenAI
+from openai import Omit, OpenAI, omit
 from pydub import AudioSegment
 
 from entzun.application.ports import TranscriptionPort
@@ -15,12 +15,12 @@ class GoogleTranscriptionAdapter(TranscriptionPort):
         self._recognizer = recognizer
 
     def transcribe(self, audio: sr.AudioData, language_code: str | None) -> str:
-        google_lang = language_code
-        if google_lang:
-            result = self._recognizer.recognize_google(audio, language=google_lang)
+        if language_code:
+            result = self._recognizer.recognize_google(audio, language=language_code)
         else:
             result = self._recognizer.recognize_google(audio)
-        return cast(str, result)
+        # cast only informs the type checker
+        return cast(str, result)  # pragma: no mutate
 
 
 class WhisperTranscriptionAdapter(TranscriptionPort):
@@ -36,19 +36,15 @@ class WhisperTranscriptionAdapter(TranscriptionPort):
         mp3_buffer.seek(0)
         mp3_buffer.name = "audio.mp3"
 
+        languages: list[str] | Omit = omit
         if language_code and language_code != "auto":
-            language = language_code if len(language_code) == 2 else language_code.split("-")[0][:2]
-            transcript = self._client.audio.transcriptions.create(
-                file=mp3_buffer,
-                model="gpt-transcribe",
-                response_format="json",
-                languages=[language],
-            )
-        else:
-            transcript = self._client.audio.transcriptions.create(
-                file=mp3_buffer,
-                model="gpt-transcribe",
-                response_format="json",
-            )
+            languages = [language_code[:2]]
+
+        transcript = self._client.audio.transcriptions.create(
+            file=mp3_buffer,
+            model="gpt-transcribe",
+            response_format="json",
+            languages=languages,
+        )
 
         return transcript.text.strip()
