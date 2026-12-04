@@ -5,7 +5,7 @@ from typing import Any
 import httpx2
 import pytest
 import speech_recognition as sr
-from openai import OpenAI
+from openai import OpenAI, omit
 from pydub import AudioSegment
 
 from entzun.adapters.transcription import GoogleTranscriptionAdapter, WhisperTranscriptionAdapter
@@ -15,10 +15,10 @@ class _FakeRecognizer(sr.Recognizer):
     def __init__(self, returned_text: str) -> None:
         super().__init__()
         self._returned_text = returned_text
-        self.last_language: str | None = None
+        self.calls: list[tuple[Any, dict[str, Any]]] = []
 
-    def recognize_google(self, audio_data: Any, language: str | None = None) -> str:  # noqa: ARG002
-        self.last_language = language
+    def recognize_google(self, audio_data: Any, **kwargs: Any) -> str:
+        self.calls.append((audio_data, kwargs))
         return self._returned_text
 
 
@@ -56,8 +56,8 @@ def _client_for(server: _CannedTranscriptionServer) -> OpenAI:
 
 @pytest.fixture
 def _no_mp3_encoder(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fake_export(self: AudioSegment, out_f: Any, format: str = "mp3") -> None:  # noqa: ARG002
-        out_f.write(b"dummy")
+    def fake_export(self: AudioSegment, out_f: Any, format: str) -> None:  # noqa: ARG001
+        out_f.write(format.encode() + b"-audio")
 
     monkeypatch.setattr(AudioSegment, "export", fake_export, raising=False)
 
@@ -68,15 +68,26 @@ def _make_fake_audio() -> sr.AudioData:
     return sr.AudioData(raw, sample_rate=16000, sample_width=2)
 
 
-def test_google_transcription_adapter_uses_language_code() -> None:
+def test_google_adapter_passes_audio_and_language_code() -> None:
     recognizer = _FakeRecognizer("hello world")
-    adapter = GoogleTranscriptionAdapter(recognizer)
     audio = _make_fake_audio()
 
-    text = adapter.transcribe(audio, "en-US")
+    text = GoogleTranscriptionAdapter(recognizer).transcribe(audio, "en-US")
 
     assert text == "hello world"
-    assert recognizer.last_language == "en-US"
+    assert recognizer.calls == [(audio, {"language": "en-US"})]
+
+
+@pytest.mark.parametrize("language_code", [None, ""])
+def test_google_adapter_lets_google_detect_the_language_without_a_code(
+    language_code: str | None,
+) -> None:
+    recognizer = _FakeRecognizer("hola")
+    audio = _make_fake_audio()
+
+    GoogleTranscriptionAdapter(recognizer).transcribe(audio, language_code)
+
+    assert recognizer.calls == [(audio, {})]
 
 
 @pytest.mark.usefixtures("_no_mp3_encoder")
@@ -94,11 +105,14 @@ def test_openai_adapter_posts_gpt_transcribe_as_json_and_returns_text() -> None:
     fields = server.form_fields()
     assert ("model", "gpt-transcribe") in fields
     assert ("response_format", "json") in fields
+    assert b'filename="audio.mp3"' in request.content
+    assert b"mp3-audio" in request.content
 
 
 @pytest.mark.usefixtures("_no_mp3_encoder")
 @pytest.mark.parametrize(
-    ("language_code", "expected"), [("es", "es"), ("en-US", "en"), ("eu", "eu")]
+    ("language_code", "expected"),
+    [("es", "es"), ("en-US", "en"), ("eu", "eu"), ("eus", "eu"), ("pt-BR", "pt")],
 )
 def test_openai_adapter_sends_language_as_languages_array(
     language_code: str, expected: str
@@ -124,3 +138,29 @@ def test_openai_adapter_omits_languages_for_auto_detection(language_code: str | 
     names = [name for name, _ in server.form_fields()]
     assert "languages[]" not in names
     assert "language" not in names
+    assert ("model", "gpt-transcribe") in server.form_fields()
+    assert ("response_format", "json") in server.form_fields()
+
+
+class _RecordingClient:
+    def __init__(self) -> None:
+        self.requests: list[dict[str, Any]] = []
+        self.audio = type("Audio", (), {"transcriptions": self})
+
+    def create(self, **kwargs: Any) -> Any:
+        kwargs["body"] = kwargs["file"].read()
+        self.requests.append(kwargs)
+        return type("Transcript", (), {"text": " ok "})
+
+
+@pytest.mark.usefixtures("_no_mp3_encoder")
+def test_openai_adapter_hands_over_the_whole_mp3_named_audio_mp3() -> None:
+    client = _RecordingClient()
+    adapter = WhisperTranscriptionAdapter(client)  # type: ignore[arg-type]
+
+    adapter.transcribe(_make_fake_audio(), None)
+
+    (request,) = client.requests
+    assert request["body"] == b"mp3-audio"
+    assert request["file"].name == "audio.mp3"
+    assert request["languages"] is omit
