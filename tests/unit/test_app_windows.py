@@ -9,7 +9,6 @@ from entzun.ui import app as app_module
 from entzun.ui.app import EntzunApp
 from tests.unit.conftest import (
     FakeMessagebox,
-    FakeTk,
     FakeVar,
     status_messages,
 )
@@ -48,8 +47,19 @@ def test_final_summary_warns_when_there_is_nothing_to_summarise(
     assert app.meeting_summarizer.calls == []  # type: ignore[attr-defined]
 
 
+@pytest.fixture
+def shown(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
+    windows: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(
+        app_module.layout,
+        "show_summary_window",
+        lambda *args: windows.append(args),
+    )
+    return windows
+
+
 def test_final_summary_passes_transcript_count_average_and_language(
-    summarising: EntzunApp, fake_tk: FakeTk, logs: pytest.LogCaptureFixture
+    summarising: EntzunApp, shown: list[tuple[Any, ...]], logs: pytest.LogCaptureFixture
 ) -> None:
     summarising.sentiment_history = [2, 4, 9]
     summarising.lang_var = FakeVar("es")  # type: ignore[assignment]
@@ -78,7 +88,7 @@ def test_final_summary_passes_transcript_count_average_and_language(
 
 
 def test_final_summary_averages_to_zero_without_sentiment_history(
-    summarising: EntzunApp, fake_tk: FakeTk
+    summarising: EntzunApp, shown: list[tuple[Any, ...]]
 ) -> None:
     summarising.lang_var = FakeVar("auto")  # type: ignore[assignment]
 
@@ -98,51 +108,18 @@ def test_final_summary_averages_to_zero_without_sentiment_history(
     ],
 )
 def test_final_summary_window_is_titled_in_the_summary_language(
-    summarising: EntzunApp, fake_tk: FakeTk, lang: str, title: str, header: str
+    summarising: EntzunApp, shown: list[tuple[Any, ...]], lang: str, title: str, header: str
 ) -> None:
     summarising.lang_var = FakeVar(lang)  # type: ignore[assignment]
 
     summarising.generate_final_summary()
 
-    (window,) = fake_tk.of("Toplevel")
-    assert window.args == (summarising.root,)
-    assert window.called("title") == [((title,), {})]
-    assert window.called("geometry") == [(("700x600",), {})]
-    (label,) = fake_tk.of("Label")
-    assert (label.args, label.kwargs) == (
-        (window,),
-        {"text": header, "font": ("Arial", 14, "bold")},
-    )
-    assert label.called("pack") == [((), {"pady": 10})]
-
-
-def test_final_summary_window_shows_read_only_text_and_a_close_button(
-    summarising: EntzunApp, fake_tk: FakeTk
-) -> None:
-    summarising.generate_final_summary()
-
-    (window,) = fake_tk.of("Toplevel")
-    (text,) = fake_tk.of("ScrolledText")
-    assert (text.args, text.kwargs) == ((window,), {"wrap": "word", "font": ("Arial", 10)})
-    assert text.called("pack") == [((), {"fill": "both", "expand": True, "padx": 10, "pady": 10})]
-    assert text.calls[1:] == [
-        ("insert", ("end", "FINAL"), {}),
-        ("config", (), {"state": "disabled"}),
-    ]
-    (button,) = fake_tk.of("Button")
-    assert button.args == (window,)
-    assert {k: v for k, v in button.kwargs.items() if k != "command"} == {
-        "text": "Close",
-        "bg": "#cccccc",
-    }
-    button.kwargs["command"]()
-    assert window.called("destroy") == [((), {})]
-    assert button.called("pack") == [((), {"pady": 10})]
+    assert shown == [(summarising.root, title, header, "FINAL")]
 
 
 def test_final_summary_failure_is_reported_in_log_status_and_dialog(
     summarising: EntzunApp,
-    fake_tk: FakeTk,
+    shown: list[tuple[Any, ...]],
     messagebox: FakeMessagebox,
     logs: pytest.LogCaptureFixture,
 ) -> None:
@@ -150,7 +127,7 @@ def test_final_summary_failure_is_reported_in_log_status_and_dialog(
 
     summarising.generate_final_summary()
 
-    assert fake_tk.widgets == []
+    assert shown == []
     assert status_messages(summarising)[-1] == f"[ERROR] Error generating summary: {'s' * 40}"
     assert messagebox.calls == [("error", "Error", f"Error generating summary:\n{'s' * 50}")]
     assert f"Error generating final summary: {'s' * 50}" in logs.messages

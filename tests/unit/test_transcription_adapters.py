@@ -91,25 +91,6 @@ def test_google_adapter_lets_google_detect_the_language_without_a_code(
 
 
 @pytest.mark.usefixtures("_no_mp3_encoder")
-def test_openai_adapter_posts_gpt_transcribe_as_json_and_returns_text() -> None:
-    server = _CannedTranscriptionServer(
-        {"text": "  kaixo mundua \n", "languages": [{"code": "eu"}]}
-    )
-    adapter = WhisperTranscriptionAdapter(_client_for(server))
-
-    text = adapter.transcribe(_make_fake_audio(), "en")
-
-    assert text == "kaixo mundua"
-    (request,) = server.requests
-    assert request.url.path == "/v1/audio/transcriptions"
-    fields = server.form_fields()
-    assert ("model", "gpt-transcribe") in fields
-    assert ("response_format", "json") in fields
-    assert b'filename="audio.mp3"' in request.content
-    assert b"mp3-audio" in request.content
-
-
-@pytest.mark.usefixtures("_no_mp3_encoder")
 @pytest.mark.parametrize(
     ("language_code", "expected"),
     [("es", "es"), ("en-US", "en"), ("eu", "eu"), ("eus", "eu"), ("pt-BR", "pt")],

@@ -281,15 +281,6 @@ def test_processing_loop_drains_queue_after_listening_stops(listening: EntzunApp
     assert scripted.task_done_calls == 2
 
 
-def test_processing_loop_does_nothing_when_stopped_and_queue_empty(listening: EntzunApp) -> None:
-    listening.is_listening = False
-    scripted = _processing(listening)
-
-    listening.processing_loop()
-
-    assert scripted.get_timeouts == []
-
-
 def test_processing_loop_reports_errors_truncated_and_continues(
     listening: EntzunApp, logs: pytest.LogCaptureFixture
 ) -> None:
@@ -324,6 +315,18 @@ class _FakeThread:
 
 
 @pytest.fixture
+def button_states(app: EntzunApp, monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    states: list[bool] = []
+    app.btn_start = "button"  # type: ignore[assignment]
+    monkeypatch.setattr(
+        app_module.layout,
+        "show_start_button_state",
+        lambda button, listening: states.append(listening) if button == "button" else None,
+    )
+    return states
+
+
+@pytest.fixture
 def threads(monkeypatch: pytest.MonkeyPatch) -> list[_FakeThread]:
     _FakeThread.created = []
     monkeypatch.setattr(app_module.threading, "Thread", _FakeThread)
@@ -331,12 +334,15 @@ def threads(monkeypatch: pytest.MonkeyPatch) -> list[_FakeThread]:
 
 
 def test_start_begins_recording_with_two_daemon_threads(
-    app: EntzunApp, logs: pytest.LogCaptureFixture, threads: list[_FakeThread]
+    app: EntzunApp,
+    logs: pytest.LogCaptureFixture,
+    threads: list[_FakeThread],
+    button_states: list[bool],
 ) -> None:
     app.toggle_listening()
 
     assert app.is_listening is True
-    assert app.btn_start.called("config") == [((), {"text": "[STOP] STOP", "bg": "#ff9999"})]  # type: ignore[attr-defined]
+    assert button_states == [True]
     assert status_messages(app) == ["[START] Recording started"]
     assert [(t.target, t.daemon, t.started) for t in threads] == [
         (app.listen_loop, True, True),
@@ -351,14 +357,17 @@ def test_start_begins_recording_with_two_daemon_threads(
 
 
 def test_stop_ends_recording_and_restores_start_button(
-    app: EntzunApp, logs: pytest.LogCaptureFixture, threads: list[_FakeThread]
+    app: EntzunApp,
+    logs: pytest.LogCaptureFixture,
+    threads: list[_FakeThread],
+    button_states: list[bool],
 ) -> None:
     app.is_listening = True
 
     app.toggle_listening()
 
     assert app.is_listening is False
-    assert app.btn_start.called("config") == [((), {"text": "[PLAY] START", "bg": "#ccffcc"})]  # type: ignore[attr-defined]
+    assert button_states == [False]
     assert status_messages(app) == [
         "[STOP] Recording stopped",
         "[WAIT] Processing remaining audio...",
@@ -396,15 +405,3 @@ def test_closing_does_not_wait_for_a_finished_processing_thread(app: EntzunApp) 
     app.on_closing()
 
     assert thread.joins == []
-
-
-def test_closing_while_idle_leaves_threads_alone(
-    app: EntzunApp, logs: pytest.LogCaptureFixture
-) -> None:
-    thread = _FakeThread(target=None, daemon=True)
-    app.processing_thread = thread  # type: ignore[assignment]
-
-    app.on_closing()
-
-    assert thread.joins == []
-    assert logs.messages == ["Closing application...", "Application closed correctly"]

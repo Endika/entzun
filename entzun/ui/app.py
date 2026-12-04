@@ -5,17 +5,16 @@ import queue
 import sys
 import threading
 import tkinter as tk
-from tkinter import messagebox, scrolledtext
+from tkinter import messagebox
 
-import matplotlib.pyplot as plt
 import speech_recognition as sr
 from dotenv import load_dotenv
 from fpdf import FPDF
-from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from openai import OpenAI
 
 from entzun.adapters.openai_client import OpenAIMeetingSummarizer, OpenAISentimentAnalyzer
 from entzun.adapters.transcription import GoogleTranscriptionAdapter, WhisperTranscriptionAdapter
+from entzun.ui import layout
 
 logging.basicConfig(
     level=logging.INFO,
@@ -46,11 +45,6 @@ def _to_latin1(text: str) -> str:
 class EntzunApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        self.root.title("Entzun - Meeting Sentiment & Summary")
-        self.root.geometry("1100x750")
-
-        self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
-
         logger.info("=== Starting Entzun application ===")
 
         if not API_KEY:
@@ -103,143 +97,27 @@ class EntzunApp:
                 f"No microphone detected:\n{exc}\n\nMake sure a microphone is connected.",
             )
 
-        frame_left = tk.Frame(root)
-        frame_left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=10, pady=10)
-
-        frame_right = tk.Frame(root, width=400)
-        frame_right.pack(side=tk.RIGHT, fill=tk.Y, padx=10, pady=10)
-
-        tk.Label(
-            frame_left,
-            text="👂 Live Transcription:",
-            font=("Arial", 10, "bold"),
-        ).pack(anchor="w")
-        self.txt_transcript = scrolledtext.ScrolledText(frame_left, height=10)
-        self.txt_transcript.pack(fill=tk.BOTH, expand=True, pady=5)
-
-        tk.Label(
-            frame_left,
-            text="🧠 Smart Summary:",
-            font=("Arial", 10, "bold"),
-            fg="blue",
-        ).pack(anchor="w")
-        self.txt_summary = scrolledtext.ScrolledText(frame_left, height=10, bg="#f0f8ff")
-        self.txt_summary.pack(fill=tk.BOTH, expand=True, pady=5)
-
-        tk.Label(
-            frame_right,
-            text="🌡️ Sentiment Thermometer",
-            font=("Arial", 10, "bold"),
-        ).pack(pady=5)
-        self.fig, self.ax = plt.subplots(figsize=(4, 3), dpi=100)
-        self.ax.set_ylim(-10, 10)
-        self.ax.axhline(y=0, color="gray", linestyle="--")
-        (self.line,) = self.ax.plot([], [], "r-")
-        self.canvas = FigureCanvasTkAgg(self.fig, master=frame_right)
-        self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
-
-        tk.Label(
-            frame_right,
-            text="Transcription Service",
-            font=("Arial", 10, "bold"),
-        ).pack(pady=5)
-
-        self.transcription_var = tk.StringVar(value="google")
-
-        frame_transcription = tk.Frame(frame_right)
-        frame_transcription.pack(fill="x", pady=5)
-
-        rb_google = tk.Radiobutton(
-            frame_transcription,
-            text="Google (Gratis)",
-            variable=self.transcription_var,
-            value="google",
-            command=self.change_transcription_service,
+        widgets = layout.build_window(
+            root,
+            layout.Commands(
+                on_service_change=self.change_transcription_service,
+                on_language_change=self.change_language,
+                on_toggle=self.toggle_listening,
+                on_summary=self.generate_final_summary,
+                on_report=self.generate_report,
+            ),
+            self.on_closing,
         )
-        rb_google.pack(side=tk.LEFT, padx=5)
-
-        rb_whisper = tk.Radiobutton(
-            frame_transcription,
-            text="OpenAI gpt-transcribe (Pago)",
-            variable=self.transcription_var,
-            value="whisper",
-            command=self.change_transcription_service,
-        )
-        rb_whisper.pack(side=tk.LEFT, padx=5)
-
-        tk.Label(frame_right, text="Language", font=("Arial", 10, "bold")).pack(pady=5)
-
-        frame_lang = tk.Frame(frame_right)
-        frame_lang.pack(fill="x", pady=5)
-
-        self.lang_var = tk.StringVar(value="es")
-
-        rb_spanish = tk.Radiobutton(
-            frame_lang,
-            text="Spanish",
-            variable=self.lang_var,
-            value="es",
-            command=self.change_language,
-        )
-        rb_spanish.pack(side=tk.LEFT, padx=10)
-
-        rb_english = tk.Radiobutton(
-            frame_lang,
-            text="English",
-            variable=self.lang_var,
-            value="en",
-            command=self.change_language,
-        )
-        rb_english.pack(side=tk.LEFT, padx=10)
-
-        rb_auto = tk.Radiobutton(
-            frame_lang,
-            text="Auto",
-            variable=self.lang_var,
-            value="auto",
-            command=self.change_language,
-        )
-        rb_auto.pack(side=tk.LEFT, padx=10)
-
-        self.btn_start = tk.Button(
-            frame_right,
-            text="[PLAY] START",
-            command=self.toggle_listening,
-            bg="#ccffcc",
-            height=2,
-        )
-        self.btn_start.pack(fill="x", pady=5)
-
-        self.btn_summary = tk.Button(
-            frame_right,
-            text="[SUMMARY] FINAL SUMMARY",
-            command=self.generate_final_summary,
-            bg="#87ceeb",
-            height=2,
-        )
-        self.btn_summary.pack(fill="x", pady=5)
-
-        self.btn_export = tk.Button(
-            frame_right,
-            text="[PDF] SAVE PDF",
-            command=self.generate_report,
-            bg="#ffd700",
-            height=2,
-        )
-        self.btn_export.pack(fill="x", pady=5)
-
-        tk.Label(
-            frame_right,
-            text="System Status",
-            font=("Arial", 10, "bold"),
-        ).pack(pady=5)
-        self.txt_status = scrolledtext.ScrolledText(
-            frame_right,
-            height=8,
-            bg="#f5f5f5",
-            fg="#333",
-        )
-        self.txt_status.pack(fill=tk.BOTH, expand=True, pady=5)
+        self.txt_transcript = widgets.txt_transcript
+        self.txt_summary = widgets.txt_summary
+        self.txt_status = widgets.txt_status
+        self.fig = widgets.fig
+        self.ax = widgets.ax
+        self.line = widgets.line
+        self.canvas = widgets.canvas
+        self.transcription_var = widgets.transcription_var
+        self.lang_var = widgets.lang_var
+        self.btn_start = widgets.btn_start
 
         self.log_status("[OK] System started correctly")
         microphone_names = sr.Microphone.list_microphone_names()
@@ -331,16 +209,10 @@ class EntzunApp:
 
     def update_graph(self, new_score: int) -> None:
         self.sentiment_history.append(new_score)
-        x_data = range(len(self.sentiment_history))
-
-        self.line.set_data(x_data, self.sentiment_history)
-        self.ax.set_xlim(0, max(10, len(self.sentiment_history)))
 
         recent = self.sentiment_history[-3:] if len(self.sentiment_history) > 3 else [new_score]
         color = "green" if sum(recent) > 0 else "red"
-        self.line.set_color(color)
-
-        self.canvas.draw()
+        layout.draw_sentiment(self.line, self.ax, self.canvas, self.sentiment_history, color)
 
     def _handle_transcribed_text(self, text: str) -> None:
         if not (text and text.strip() and len(text.strip()) > 2):
@@ -468,7 +340,7 @@ class EntzunApp:
         if not self.is_listening:
             logger.info("User pressed START")
             self.is_listening = True
-            self.btn_start.config(text="[STOP] STOP", bg="#ff9999")
+            layout.show_start_button_state(self.btn_start, listening=True)
             self.log_status("[START] Recording started")
 
             threading.Thread(target=self.listen_loop, daemon=True).start()
@@ -481,7 +353,7 @@ class EntzunApp:
         else:
             logger.info("User pressed STOP")
             self.is_listening = False
-            self.btn_start.config(text="[PLAY] START", bg="#ccffcc")
+            layout.show_start_button_state(self.btn_start, listening=False)
             self.log_status("[STOP] Recording stopped")
             self.log_status("[WAIT] Processing remaining audio...")
 
@@ -513,7 +385,6 @@ class EntzunApp:
             )
             logger.info("Final summary generated correctly")
 
-            summary_window = tk.Toplevel(self.root)
             if summary_language == "es":
                 window_title = "Resumen ejecutivo de la reunión"
                 header_text = "Resumen ejecutivo"
@@ -521,31 +392,7 @@ class EntzunApp:
                 window_title = "Executive Meeting Summary"
                 header_text = "Executive Summary"
 
-            summary_window.title(window_title)
-            summary_window.geometry("700x600")
-
-            tk.Label(
-                summary_window,
-                text=header_text,
-                font=("Arial", 14, "bold"),
-            ).pack(pady=10)
-
-            summary_text_widget = scrolledtext.ScrolledText(
-                summary_window,
-                wrap=tk.WORD,
-                font=("Arial", 10),
-            )
-            summary_text_widget.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
-            summary_text_widget.insert(tk.END, self.final_summary)
-            summary_text_widget.config(state=tk.DISABLED)
-
-            close_button = tk.Button(
-                summary_window,
-                text="Close",
-                command=summary_window.destroy,
-                bg="#cccccc",
-            )
-            close_button.pack(pady=10)
+            layout.show_summary_window(self.root, window_title, header_text, self.final_summary)
 
             self.log_status("[OK] Final summary generated")
 
