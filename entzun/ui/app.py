@@ -39,6 +39,10 @@ API_KEY_ENV_VAR = "OPENAI_API_KEY"
 API_KEY = os.getenv(API_KEY_ENV_VAR, "")
 
 
+def _to_latin1(text: str) -> str:
+    return text.encode("latin-1", "replace").decode("latin-1")
+
+
 class EntzunApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
@@ -277,7 +281,6 @@ class EntzunApp:
 
     def transcribe_with_google(self, audio: sr.AudioData) -> str:
         google_lang = {
-            "es": "es-ES",
             "en": "en-US",
             "auto": None,
         }.get(self.current_language, "es-ES")
@@ -286,6 +289,15 @@ class EntzunApp:
     def transcribe_with_whisper(self, audio: sr.AudioData) -> str:
         language_code = self.lang_var.get()
         return self.whisper_transcriber.transcribe(audio, language_code)
+
+    def _summary_language(self) -> str | None:
+        lang_value = self.lang_var.get()
+        return lang_value if lang_value in {"es", "en"} else None
+
+    def _transcribe(self, audio: sr.AudioData) -> str:
+        if self.use_whisper_api:
+            return self.transcribe_with_whisper(audio)
+        return self.transcribe_with_google(audio)
 
     def log_status(self, message: str) -> None:
         timestamp = datetime.datetime.now().strftime("%H:%M:%S")
@@ -296,8 +308,7 @@ class EntzunApp:
 
     def analyze_text(self, new_text: str) -> tuple[int, str]:
         try:
-            lang_value = self.lang_var.get()
-            summary_language = lang_value if lang_value in {"es", "en"} else None
+            summary_language = self._summary_language()
 
             logger.info(
                 "Analysing text: %s... (context: %s sentences)",
@@ -325,15 +336,38 @@ class EntzunApp:
         self.line.set_data(x_data, self.sentiment_history)
         self.ax.set_xlim(0, max(10, len(self.sentiment_history)))
 
-        if len(self.sentiment_history) > 3:
-            window = self.sentiment_history[-3:]
-            average = sum(window) / len(window)
-        else:
-            average = float(new_score)
-        color = "green" if average > 0 else "red"
+        recent = self.sentiment_history[-3:] if len(self.sentiment_history) > 3 else [new_score]
+        color = "green" if sum(recent) > 0 else "red"
         self.line.set_color(color)
 
         self.canvas.draw()
+
+    def _handle_transcribed_text(self, text: str) -> None:
+        if not (text and text.strip() and len(text.strip()) > 2):
+            logger.debug("Empty or very short text, ignoring")
+            self.log_status("[SKIP] Very short text, skipped")
+            return
+
+        self.transcript_full += text + "\n"
+
+        def append_transcript(value: str = text) -> None:
+            self.txt_transcript.insert(tk.END, f"- {value}\n")
+
+        self.root.after(0, append_transcript)
+        self.log_status(f"[OK] Transcribed: {text[:30]}...")
+
+        score, summary = self.analyze_text(text)
+        if summary and summary != "Error analizando.":
+            self.summary_text += f"- {summary}\n"
+
+            def append_summary(value: str = summary) -> None:
+                self.txt_summary.insert(tk.END, f"• {value}\n")
+
+            def update_graph_callback(value: int = score) -> None:
+                self.update_graph(value)
+
+            self.root.after(0, append_summary)
+            self.root.after(0, update_graph_callback)
 
     def listen_loop(self) -> None:
         logger.info("Starting listening loop")
@@ -367,37 +401,13 @@ class EntzunApp:
 
                         if self.use_whisper_api:
                             self.log_status("Transcribing with OpenAI gpt-transcribe...")
-                            text = self.transcribe_with_whisper(audio)
                         else:
                             self.log_status("Transcribing with Google Speech...")
-                            text = self.transcribe_with_google(audio)
+                        text = self._transcribe(audio)
 
                         logger.info("Texto transcrito: %s", text)
 
-                        if text and text.strip() and len(text.strip()) > 2:
-                            self.transcript_full += text + "\n"
-
-                            def append_transcript(value: str = text) -> None:
-                                self.txt_transcript.insert(tk.END, f"- {value}\n")
-
-                            self.root.after(0, append_transcript)
-                            self.log_status(f"[OK] Transcribed: {text[:30]}...")
-
-                            score, summary = self.analyze_text(text)
-                            if summary and summary != "Error analizando.":
-                                self.summary_text += f"- {summary}\n"
-
-                                def append_summary(value: str = summary) -> None:
-                                    self.txt_summary.insert(tk.END, f"• {value}\n")
-
-                                def update_graph_callback(value: int = score) -> None:
-                                    self.update_graph(value)
-
-                                self.root.after(0, append_summary)
-                                self.root.after(0, update_graph_callback)
-                        else:
-                            logger.debug("Empty or very short text, ignoring")
-                            self.log_status("[SKIP] Very short text, skipped")
+                        self._handle_transcribed_text(text)
 
                     except sr.WaitTimeoutError:
                         logger.debug("Timeout waiting for audio")
@@ -425,37 +435,11 @@ class EntzunApp:
                 logger.info("Processing audio from queue...")
                 self.log_status("Transcribing...")
 
-                if self.use_whisper_api:
-                    text = self.transcribe_with_whisper(audio)
-                else:
-                    text = self.transcribe_with_google(audio)
+                text = self._transcribe(audio)
 
                 logger.info("Transcribed text: %s", text)
 
-                if text and text.strip() and len(text.strip()) > 2:
-                    self.transcript_full += text + "\n"
-
-                    def append_transcript(value: str = text) -> None:
-                        self.txt_transcript.insert(tk.END, f"- {value}\n")
-
-                    self.root.after(0, append_transcript)
-                    self.log_status(f"[OK] Transcribed: {text[:30]}...")
-
-                    score, summary = self.analyze_text(text)
-                    if summary and summary != "Error analizando.":
-                        self.summary_text += f"- {summary}\n"
-
-                        def append_summary(value: str = summary) -> None:
-                            self.txt_summary.insert(tk.END, f"• {value}\n")
-
-                        def update_graph_callback(value: int = score) -> None:
-                            self.update_graph(value)
-
-                        self.root.after(0, append_summary)
-                        self.root.after(0, update_graph_callback)
-                else:
-                    logger.debug("Empty or very short text, ignoring")
-                    self.log_status("[SKIP] Very short text, skipped")
+                self._handle_transcribed_text(text)
 
                 self.audio_queue.task_done()
 
@@ -506,8 +490,7 @@ class EntzunApp:
             messagebox.showwarning("Warning", "There is no transcription to summarize.")
             return
 
-        lang_value = self.lang_var.get()
-        summary_language = lang_value if lang_value in {"es", "en"} else None
+        summary_language = self._summary_language()
 
         logger.info("Generating final summary of the full meeting")
         self.log_status("[SUMMARY] Generating final summary...")
@@ -589,8 +572,7 @@ class EntzunApp:
             self.fig.savefig("temp_graph.png", dpi=150, bbox_inches="tight")
             logger.info("Graph saved as temp_graph.png")
 
-            lang_value = self.lang_var.get()
-            summary_language = lang_value if lang_value in {"es", "en"} else None
+            summary_language = self._summary_language()
 
             if summary_language == "es":
                 title_report = "Informe de reunión"
@@ -638,14 +620,7 @@ class EntzunApp:
             pdf.set_font("Arial", "", 11)
 
             if self.final_summary:
-                try:
-                    resumen_limpio = self.final_summary.encode(
-                        "latin-1",
-                        "replace",
-                    ).decode("latin-1")
-                    pdf.multi_cell(0, 6, resumen_limpio)
-                except Exception:
-                    pdf.multi_cell(0, 6, self.final_summary)
+                pdf.multi_cell(0, 6, _to_latin1(self.final_summary))
             elif self.summary_text:
                 pdf.set_font("Arial", "I", 10)
                 pdf.cell(
@@ -656,14 +631,7 @@ class EntzunApp:
                 )
                 pdf.ln(2)
                 pdf.set_font("Arial", "", 11)
-                try:
-                    resumen_limpio = self.summary_text.encode(
-                        "latin-1",
-                        "replace",
-                    ).decode("latin-1")
-                    pdf.multi_cell(0, 6, resumen_limpio)
-                except Exception:
-                    pdf.multi_cell(0, 6, self.summary_text)
+                pdf.multi_cell(0, 6, _to_latin1(self.summary_text))
             else:
                 pdf.cell(0, 6, txt=no_summary_text, ln=1)
 
@@ -673,15 +641,7 @@ class EntzunApp:
             pdf.ln(2)
 
             pdf.set_font("Arial", "", 10)
-            if self.transcript_full:
-                try:
-                    transcript_limpio = self.transcript_full.encode(
-                        "latin-1",
-                        "replace",
-                    ).decode("latin-1")
-                    pdf.multi_cell(0, 5, transcript_limpio)
-                except Exception:
-                    pdf.multi_cell(0, 5, self.transcript_full)
+            pdf.multi_cell(0, 5, _to_latin1(self.transcript_full))
 
             timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
             filename_pdf = f"Meeting_{timestamp}.pdf"
