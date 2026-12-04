@@ -36,6 +36,7 @@ if sys.platform == "win32":
 load_dotenv()
 API_KEY_ENV_VAR = "OPENAI_API_KEY"
 API_KEY = os.getenv(API_KEY_ENV_VAR, "")
+ANALYSIS_ERROR = "Error while analysing."
 
 
 def _to_latin1(text: str) -> str:
@@ -205,7 +206,7 @@ class EntzunApp:
         except Exception as exc:
             logger.error("AI error: %s", exc)
             self.log_status(f"[ERROR] Error analysing: {str(exc)[:50]}")
-            return 0, "Error while analysing."
+            return 0, ANALYSIS_ERROR
 
     def update_graph(self, new_score: int) -> None:
         self.sentiment_history.append(new_score)
@@ -229,7 +230,7 @@ class EntzunApp:
         self.log_status(f"[OK] Transcribed: {text[:30]}...")
 
         score, summary = self.analyze_text(text)
-        if summary and summary != "Error analizando.":
+        if summary and summary != ANALYSIS_ERROR:
             self.summary_text += f"- {summary}\n"
 
             def append_summary(value: str = summary) -> None:

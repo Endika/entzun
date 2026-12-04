@@ -221,11 +221,13 @@ def test_handle_transcribed_text_records_transcript_summary_and_graph_update(
     assert graph == [5]
 
 
-@pytest.mark.parametrize("summary", ["", "Error analizando."])
+@pytest.mark.parametrize("error", [None, RuntimeError("boom")])
 def test_handle_transcribed_text_keeps_transcript_but_not_summary_when_unusable(
-    app: EntzunApp, summary: str
+    app: EntzunApp, error: Exception | None
 ) -> None:
-    app.sentiment_analyzer = FakeSentimentAnalyzer(4, summary)  # type: ignore[assignment]
+    analyzer = FakeSentimentAnalyzer(4, "")
+    analyzer.error = error
+    app.sentiment_analyzer = analyzer  # type: ignore[assignment]
 
     app._handle_transcribed_text("abc")
 
