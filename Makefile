@@ -1,30 +1,37 @@
-UV ?= uv
+RUN := uv run --locked
 
-.PHONY: install dev-install run format lint type-check test coverage pre-commit-install
+.PHONY: install run lint format format-check types test test-cov mutation check pre-commit-install
 
 install:
-	$(UV) sync --no-dev
-
-dev-install:
-	$(UV) sync --all-groups
+	uv sync --locked
 
 run:
-	$(UV) run python run.py
-
-format:
-	$(UV) run ruff format .
+	$(RUN) python run.py
 
 lint:
-	$(UV) run ruff check --fix .
+	$(RUN) ruff check .
 
-type-check:
-	$(UV) run mypy entzun
+format:
+	$(RUN) ruff check --fix .
+	$(RUN) ruff format .
+
+format-check:
+	$(RUN) ruff format --check .
+
+types:
+	$(RUN) mypy
 
 test:
-	$(UV) run pytest
+	$(RUN) pytest -q
 
-coverage:
-	$(UV) run pytest --cov=entzun --cov-report=term-missing
+test-cov:
+	$(RUN) pytest --cov=entzun --cov-report=term-missing
+
+mutation:
+	$(RUN) mutmut run
+	test -z "$$($(RUN) mutmut results)"
+
+check: lint format-check types test
 
 pre-commit-install:
-	$(UV) run pre-commit install
+	$(RUN) pre-commit install
