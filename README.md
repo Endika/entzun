@@ -23,7 +23,7 @@ git clone git@github.com:Endika/entzun.git
 cd entzun
 
 # Install dependencies
-make dev-install
+make install
 
 # Configure your OpenAI key, then edit .env
 cp .env.example .env
@@ -35,9 +35,9 @@ make run
 ### Development
 
 - **Format & lint**: `make format` and `make lint`
-- **Type-check**: `make type-check`
+- **Type-check**: `make types`
 - **Tests**: `make test`
-- **Coverage (min 80% in CI)**: `make coverage`
+- **Coverage (min 80% in CI)**: `make test-cov`
 - **Pre-commit hooks**:
   - Install once with: `make pre-commit-install`
   - On every commit:
@@ -56,7 +56,7 @@ The goal is to keep business logic independent from the UI and external services
 ### CI & automation
 
 - GitHub Actions workflow runs on pull requests:
-  - `make lint`, `make type-check`
+  - `make lint`, `make types`
   - Tests with coverage (>= 80%)
 - Dependabot:
   - Checks Python (uv) deps and GitHub Actions weekly.

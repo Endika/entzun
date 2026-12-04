@@ -22,6 +22,7 @@ dev = [
     "pytest>=9.0.2,<10",
     "pre-commit>=4.5.1,<5",
     "pytest-cov>=7.1.0,<8",
+    "mutmut==3.10.0",
 ]
 
 [tool.uv]
@@ -30,6 +31,7 @@ package = false
 [tool.ruff]
 line-length = 100
 target-version = "py314"
+extend-exclude = ["mutants"]
 
 [tool.ruff.lint]
 select = [
@@ -49,6 +51,7 @@ ignore = []
 "__init__.py" = ["F401"]
 
 [tool.mypy]
+files = ["entzun"]
 python_version = "3.14"
 warn_return_any = true
 warn_unused_configs = true
@@ -82,3 +85,8 @@ source = ["entzun"]
 omit = [
     "entzun/ui/app.py",
 ]
+
+[tool.mutmut]
+source_paths = ["entzun/"]
+also_copy = ["tests/"]
+disable_mutation_types = ["string.lower", "string.upper"]
