@@ -46,7 +46,7 @@ make run
 
 ### Architecture (high level)
 
-- **UI (inbound adapter)**: Tkinter app in `entzun/ui/app.py`.
+- **UI (inbound adapter)**: Tkinter app in `entzun/ui/app.py`, with the widget layout in `entzun/ui/layout.py`.
 - **Application**: Ports and use-cases in `entzun/application`.
 - **Adapters (outbound)**: OpenAI client (sentiment, summaries) and transcription (Google, OpenAI gpt-transcribe) in `entzun/adapters`. PDF/text reports are written by the UI.
 

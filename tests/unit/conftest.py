@@ -72,33 +72,6 @@ class StatusBox(FakeWidget):
         return self.__getattr__("insert")(*args)  # type: ignore[no-any-return]
 
 
-class FakeTk:
-    END = "end"
-    LEFT = "left"
-    RIGHT = "right"
-    BOTH = "both"
-    Y = "y"
-    WORD = "word"
-    DISABLED = "disabled"
-
-    def __init__(self) -> None:
-        self.widgets: list[FakeWidget] = []
-        for kind in ("Frame", "Label", "Radiobutton", "Button", "Toplevel", "ScrolledText"):
-            setattr(self, kind, self._factory(kind))
-        self.StringVar = FakeVar
-
-    def _factory(self, kind: str) -> Callable[..., FakeWidget]:
-        def create(*args: Any, **kwargs: Any) -> FakeWidget:
-            widget = FakeWidget(kind, args, kwargs)
-            self.widgets.append(widget)
-            return widget
-
-        return create
-
-    def of(self, kind: str) -> list[FakeWidget]:
-        return [w for w in self.widgets if w.kind == kind]
-
-
 class FakeRoot:
     def __init__(self) -> None:
         self.after_calls: list[tuple[int, Callable[[], None]]] = []
@@ -152,14 +125,6 @@ class _FakeDatetime(real_datetime.datetime):
 def messagebox(monkeypatch: pytest.MonkeyPatch) -> FakeMessagebox:
     fake = FakeMessagebox()
     monkeypatch.setattr(app_module, "messagebox", fake)
-    return fake
-
-
-@pytest.fixture
-def fake_tk(monkeypatch: pytest.MonkeyPatch) -> FakeTk:
-    fake = FakeTk()
-    monkeypatch.setattr(app_module, "tk", fake)
-    monkeypatch.setattr(app_module, "scrolledtext", fake)
     return fake
 
 

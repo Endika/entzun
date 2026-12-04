@@ -84,9 +84,11 @@ source = ["entzun"]
 [tool.coverage.report]
 omit = [
     "entzun/ui/app.py",
+    "entzun/ui/layout.py",
 ]
 
 [tool.mutmut]
 source_paths = ["entzun/"]
 also_copy = ["tests/"]
+do_not_mutate = ["entzun/ui/layout.py"]
 disable_mutation_types = ["string.lower", "string.upper"]

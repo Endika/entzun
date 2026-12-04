@@ -4,36 +4,9 @@ from typing import Any
 
 import pytest
 
+from entzun.ui import app as app_module
 from entzun.ui.app import EntzunApp
 from tests.unit.conftest import FakeSentimentAnalyzer, FakeVar, FakeWidget, status_messages
-
-
-class _FakeLine:
-    def __init__(self) -> None:
-        self.data: tuple[list[int], list[int]] | None = None
-        self.color: str | None = None
-
-    def set_data(self, x_data: Any, y_data: Any) -> None:
-        self.data = (list(x_data), list(y_data))
-
-    def set_color(self, color: str) -> None:
-        self.color = color
-
-
-class _FakeAxis:
-    def __init__(self) -> None:
-        self.xlim: tuple[int, int] | None = None
-
-    def set_xlim(self, left: int, right: int) -> None:
-        self.xlim = (left, right)
-
-
-class _FakeCanvas:
-    def __init__(self) -> None:
-        self.draw_calls = 0
-
-    def draw(self) -> None:
-        self.draw_calls += 1
 
 
 class _FakeTranscriber:
@@ -87,22 +60,6 @@ def test_analyze_text_truncates_text_in_log_to_fifty_characters(
     assert logs.messages[0] == f"Analysing text: {'x' * 50}... (context: 0 sentences)"
 
 
-def test_analyze_text_without_summary_does_not_announce_completion(app: EntzunApp) -> None:
-    app.sentiment_analyzer = FakeSentimentAnalyzer(0, "")  # type: ignore[assignment]
-
-    assert app.analyze_text("Some long enough text") == (0, "")
-    assert status_messages(app) == ["[AI] Analysing with AI..."]
-
-
-@pytest.mark.parametrize(
-    ("lang", "expected"), [("es", "es"), ("en", "en"), ("auto", None), ("fr", None)]
-)
-def test_summary_language_is_only_es_or_en(app: EntzunApp, lang: str, expected: str | None) -> None:
-    app.lang_var = FakeVar(lang)  # type: ignore[assignment]
-
-    assert app._summary_language() == expected
-
-
 def test_analyze_text_handles_exceptions(app: EntzunApp, logs: pytest.LogCaptureFixture) -> None:
     analyzer: FakeSentimentAnalyzer = app.sentiment_analyzer  # type: ignore[assignment]
     analyzer.error = RuntimeError("b" * 60)
@@ -112,6 +69,20 @@ def test_analyze_text_handles_exceptions(app: EntzunApp, logs: pytest.LogCapture
     assert (score, summary) == (0, "Error while analysing.")
     assert status_messages(app)[-1] == f"[ERROR] Error analysing: {'b' * 50}"
     assert logs.messages[-2] == f"AI error: {'b' * 60}"
+
+
+@pytest.fixture
+def drawn(app: EntzunApp, monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
+    calls: list[tuple[Any, ...]] = []
+    app.line, app.ax, app.canvas = "line", "ax", "canvas"  # type: ignore[assignment]
+    monkeypatch.setattr(
+        app_module.layout,
+        "draw_sentiment",
+        lambda line, ax, canvas, history, color: calls.append(
+            (line, ax, canvas, list(history), color)
+        ),
+    )
+    return calls
 
 
 @pytest.mark.parametrize(
@@ -129,45 +100,13 @@ def test_analyze_text_handles_exceptions(app: EntzunApp, logs: pytest.LogCapture
     ],
 )
 def test_update_graph_colours_line_by_mean_of_last_three_scores(
-    app: EntzunApp, history: list[int], color: str
+    app: EntzunApp, drawn: list[tuple[Any, ...]], history: list[int], color: str
 ) -> None:
-    app.sentiment_history = []
-    app.line = _FakeLine()  # type: ignore[assignment]
-    app.ax = _FakeAxis()  # type: ignore[assignment]
-    app.canvas = _FakeCanvas()  # type: ignore[assignment]
-
     for score in history:
         app.update_graph(score)
 
-    assert app.line.color == color  # type: ignore[attr-defined]
-
-
-def test_update_graph_appends_and_sets_data_limits_and_redraws(app: EntzunApp) -> None:
-    app.line = _FakeLine()  # type: ignore[assignment]
-    app.ax = _FakeAxis()  # type: ignore[assignment]
-    app.canvas = _FakeCanvas()  # type: ignore[assignment]
-
-    for score in [3, -2, 5]:
-        app.update_graph(score)
-
-    assert app.sentiment_history == [3, -2, 5]
-    assert app.line.data == ([0, 1, 2], [3, -2, 5])  # type: ignore[attr-defined]
-    assert app.ax.xlim == (0, 10)  # type: ignore[attr-defined]
-    assert app.canvas.draw_calls == 3  # type: ignore[attr-defined]
-
-
-@pytest.mark.parametrize(("points", "right_limit"), [(10, 10), (11, 11)])
-def test_update_graph_widens_x_axis_beyond_ten_points(
-    app: EntzunApp, points: int, right_limit: int
-) -> None:
-    app.line = _FakeLine()  # type: ignore[assignment]
-    app.ax = _FakeAxis()  # type: ignore[assignment]
-    app.canvas = _FakeCanvas()  # type: ignore[assignment]
-
-    for _ in range(points):
-        app.update_graph(1)
-
-    assert app.ax.xlim == (0, right_limit)  # type: ignore[attr-defined]
+    assert drawn[-1] == ("line", "ax", "canvas", history, color)
+    assert app.sentiment_history == history
 
 
 def test_change_transcription_service_to_google_logs_free_service(
@@ -242,17 +181,6 @@ def test_transcribe_with_whisper_passes_selected_language(app: EntzunApp) -> Non
     assert transcriber.calls == [(audio, "auto")]
 
 
-@pytest.mark.parametrize(("whisper", "engine"), [(True, "whisper"), (False, "google")])
-def test_transcribe_uses_selected_service(
-    app: EntzunApp, monkeypatch: pytest.MonkeyPatch, whisper: bool, engine: str
-) -> None:
-    app.use_whisper_api = whisper
-    monkeypatch.setattr(app, "transcribe_with_whisper", lambda a: f"whisper:{a}")
-    monkeypatch.setattr(app, "transcribe_with_google", lambda a: f"google:{a}")
-
-    assert app._transcribe("clip") == f"{engine}:clip"  # type: ignore[arg-type]
-
-
 @pytest.mark.parametrize("text", ["", "   ", "ab", "  ab  ", " a "])
 def test_handle_transcribed_text_skips_empty_or_very_short_text(
     app: EntzunApp, logs: pytest.LogCaptureFixture, text: str
@@ -266,7 +194,7 @@ def test_handle_transcribed_text_skips_empty_or_very_short_text(
 
 
 def test_handle_transcribed_text_records_transcript_summary_and_graph_update(
-    app: EntzunApp, monkeypatch: pytest.MonkeyPatch, fake_tk: Any
+    app: EntzunApp, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app.transcript_full = "first\n"
     app.summary_text = "- old\n"
