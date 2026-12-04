@@ -40,3 +40,10 @@ jobs:
 
       - name: Run tests with coverage (min 80%)
         run: uv run pytest --cov=entzun --cov-report=term-missing --cov-fail-under=80
+
+      - name: Mutation testing
+        run: make mutation
+
+      - name: List surviving mutants
+        if: failure()
+        run: uv run --locked mutmut results
