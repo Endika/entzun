@@ -25,7 +25,7 @@ test:
 	$(RUN) pytest -q
 
 test-cov:
-	$(RUN) pytest --cov=entzun --cov-report=term-missing
+	$(RUN) pytest --cov --cov-report=term-missing
 
 mutation:
 	$(RUN) mutmut run
