@@ -82,6 +82,7 @@ testpaths = ["tests"]
 source = ["entzun"]
 
 [tool.coverage.report]
+fail_under = 96
 omit = [
     "entzun/ui/app.py",
     "entzun/ui/layout.py",
